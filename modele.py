@@ -15,7 +15,7 @@ taux_fraude = 100 * df["fraude"].mean() # la part des fraudes, en % (par exemple
 print(nb_fraudes, "fraudes, soit", taux_fraude, "% des opérations")
 
 # ---------------- étape 3 ----------------
-part_appareil_fraude = part_appareil_fraude = 100 * df[df["fraude"] == 1]["nouvel_appareil"].mean()      # en % : parmi les fraudes, la part faite depuis un nouvel appareil
+part_appareil_fraude = 100 * df[df["fraude"] == 1]["nouvel_appareil"].mean()      # en % : parmi les fraudes, la part faite depuis un nouvel appareil
 part_appareil_honnete = 100 * df[df["fraude"] == 0]["nouvel_appareil"].mean()    # en % : la même part parmi les opérations honnêtes
 
 print(part_appareil_fraude, part_appareil_honnete)
@@ -40,21 +40,17 @@ def preparer(d):
    X["nouvel_appareil"] = d["nouvel_appareil"]
    X["nouveau_beneficiaire"] = d["nouveau_beneficiaire"]
    X["anciennete_compte_jours"] = d["anciennete_compte_jours"]
-   
+
    #X["solde_avant_fcfa"] = d["solde_avant_fcfa"]
-   
+
    #X["ratio_montant_solde"] = d["montant_fcfa"] / (d["solde_avant_fcfa"] + 1)
-   
+
    X["nb_operations_24h"] = d["nb_operations_24h"]
-   
+
    #X["est_retrait"] = (d["type_operation"] == "retrait").astype(float)
    #X["est_envoi"] = (d["type_operation"] == "envoi").astype(float)
-   
+
    #X["part_du_solde"] = d["montant_fcfa"] / (d["solde_avant_fcfa"] + 1)
-   #X(["type_operation"] = d["type_operation"]
-   #X["est_envoi"] = (d["type_operation"] == "envoi").astype(float)
-   #X["est_envoi"] = (d["type_operation"] == "envoi").astype(float)
-   #X["est_retrait"] = (d["type_operation"] == "retrait").astype(float)
 
    return X
 
@@ -100,7 +96,7 @@ for s in [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95]:
                    "honnetes_bloques": int((b & (y_test == 0)).sum())})
 print(pd.DataFrame(lignes).to_string(index=False))
 
-SEUIL_FINAL =  0.96      # votre seuil : au plus 100 clients honnêtes bloqués
+SEUIL_FINAL = 0.96      # votre seuil : au plus 100 clients honnêtes bloqués
 
 # ---------------- étape 9 ----------------
 import pandas as pd
@@ -108,10 +104,21 @@ import pandas as pd
 VARIABLES_BRUTES = ["date_heure", "type_operation", "montant_fcfa", "solde_avant_fcfa",
                     "anciennete_compte_jours", "nb_operations_24h", "nouveau_beneficiaire", "nouvel_appareil"]
 
+# Les types d'opération que le modèle a vus à l'entraînement
+TYPES_CONNUS = set(train["type_operation"].unique())
+
 def predire(operation):
+    # 1. Champs manquants
     manquants = [c for c in VARIABLES_BRUTES if c not in operation]
     if manquants:
         return {"erreur": "champs manquants : " + ", ".join(manquants)}
+
+    # 2. Type d'opération jamais vu par le modèle
+    if operation["type_operation"] not in TYPES_CONNUS:
+        return {"erreur": "type_operation inconnu : " + str(operation["type_operation"])
+                          + " (types acceptés : " + ", ".join(sorted(TYPES_CONNUS)) + ")"}
+
+    # 3. Probabilité, puis décision selon le seuil
     X = preparer(pd.DataFrame([operation]))[X_train.columns]
     p = float(modele.predict_proba(X)[0, 1])
     return {"probabilite_fraude": p,
@@ -138,5 +145,10 @@ assert "nouvel_appareil" in predire(op)["erreur"] and "solde_avant_fcfa" in pred
 
 assert predire(suspecte)["decision"] == "bloquer"
 assert predire(ordinaire)["decision"] == "accepter"
+
+# Type d'opération inconnu -> erreur, pas de probabilité
+op = dict(suspecte); op["type_operation"] = "virement"
+r = predire(op)
+assert "erreur" in r and "virement" in r["erreur"] and "probabilite_fraude" not in r
 
 print("Tous les tests passent")
